@@ -1,0 +1,316 @@
+---
+title: "exercise-10"
+format: html
+editor: visual
+---
+
+## Exercise 10 
+
+#Juan Pablo Lozano-Peña
+
+Load the data set
+```{r}
+library(tidyverse)
+acc <- read.csv("https://raw.githubusercontent.com/difiore/ada-datasets/refs/heads/main/AVONETdataset1.csv")
+head(acc)
+```
+
+You can add options to executable code like this
+
+```{r}
+acc <- acc %>% select("Species1", "Family1", "Order1", "Beak.Length_Culmen", 
+       "Beak.Width", "Beak.Depth", "Tarsus.Length", "Wing.Length", 
+       "Tail.Length", "Mass", "Habitat", "Migration", 
+       "Trophic.Level", "Trophic.Niche", "Min.Latitude", 
+       "Max.Latitude", "Centroid.Latitude",
+       "Primary.Lifestyle", "Range.Size")
+
+head(acc)
+
+skimr::skim(acc)
+```
+
+```{r}
+str(acc)
+```
+The following variables are categorical: Species, Family1, Order1, Trophic level, Trophic niche & primary.Lifestyle, Habitat, & igration
+
+The other variables are numerical variables: "Beak.Length_Culmen", "Beak.Width", "Beak.Depth", "Tarsus.Length", "Wing.Length",  "Tail.Length", "Mass","Min.Latitude", 
+"Max.Latitude", "Centroid.Latitude", "Range.Size".
+
+## Challenge one
+### Step 1
+Make boxplots of log(Mass) in relation to Trophic.Level and Migration behavior type. For each plot, drop from the visualization all species records where the categorical variable of interest is missing from the dataset. Also, you will want to convert the variable Migration (which is scored as a number: “1”, “2”, or “3”) from class numeric to either being classified as a factor or as a character (string) variable.
+
+```{r}
+#Convert Migration into Factor
+
+
+library(ggplot2)
+
+df <- acc %>%
+  mutate(Migration = factor(Migration))
+
+#Drop rows where trophic level is missing
+df %>%
+  filter(!is.na(Trophic.Level)) %>%
+  ggplot(aes(x = Trophic.Level, y = log(Mass))) +
+  geom_boxplot() +
+  labs(x = "Trophic Level", y = "log(Mass)") +
+  theme_minimal()
+
+```
+
+```{r}
+#drop rows where migration is missing
+df %>%
+  filter(!is.na(Migration)) %>%
+  ggplot(aes(x = Migration, y = log(Mass))) +
+  geom_boxplot() +
+  labs(x = "Migration Type", y = "log(Mass)") +
+  theme_minimal()
+```
+
+### Step 2
+Run linear models using the lm() function to look at the relationship between log(Mass) and Trophic.Level and between log(Mass) and Migration.
+
+Examine the output of the resultant linear models. Is log(Mass) associated with either Trophic.Level or Migration category? That is, in the global test of significance, is the F statistic large enough to reject the null hypothesis of an F value of zero?
+
+Given the regression coefficients returned for your Migration model, which Migration categor(ies) are different than the reference level? What level is the reference level? Relevel and assess differences among the remaining pair of Migration categories.
+
+```{r}
+df <- df %>%
+  filter(!is.na(Migration)) %>%
+  filter(!is.na(Trophic.Level))
+
+Reg.Mass.TL <- lm(log(Mass) ~ Trophic.Level, data = df)
+summary(Reg.Mass.TL)
+```
+
+
+```{r}
+Reg.Migration <- lm(log(Mass) ~ Migration, data = df)
+summary(Reg.Migration)
+```
+
+In the global test of significance, is the F statistic large enough to reject the null hypothesis of an F value of zero? 
+For both cases, yes, the F-statistic is high enough that it yields p-values lower than the alpha = 0.05
+
+The migration categories that are differrent from the reference level are: Migration 2 & 3- Being Migration 1 the Reference level.
+And apparently Migration 2 is also very different from Migration 3: Gicen the difference in their estimates: 0.75971 - 0.37647 = 0.38324. but we need a post-hoc test to corroborate that.
+```{r}
+plot(Reg.Migration)
+```
+
+
+### Step 3
+
+Post hoc analysis
+```{r}
+pairwise.t.test(log(df$Mass), df$Migration, p.adj = "bonferroni")
+```
+```{r}
+m.aov <- aov(log(Mass)~ Migration, data = df)
+posthoc <- TukeyHSD(m.aov,
+  which = "Migration",
+  ordered = TRUE,
+  conf.level = 0.95)
+
+posthoc
+```
+ALL migration categories differ significantly from one another
+
+
+### Step 4
+Generate null distribution via permutations
+and re- calculate the f-statistic each time
+
+```{r}
+library(infer)
+
+set.seed(123)
+
+permute <- df %>%
+  specify(Mass ~ Trophic.Level) %>% #Specify anova formula
+  hypothesize(null = "independence") %>%
+  generate(reps = 5000, type = "permute") %>%
+  calculate(stat = "F") -> F_dist
+
+permute
+```
+
+Extract observed F and P-value
+```{r}
+F_obs <- df %>%
+  specify(Mass ~ Trophic.Level) %>%
+  calculate(stat = "F")
+
+p_perm <- F_dist %>%
+  summarise(p = mean(stat >= F_obs$stat))
+p_perm
+```
+```{r}
+F_obs
+```
+
+# Challenge 2
+## Data Wrangling plus One- and Two-Factor ANOVA
+
+### Step 1
+```{r}
+
+AVONET <- acc %>%
+  mutate(logMass = log(Mass),
+    rel_beak = resid(lm(log(Beak.Length_Culmen) ~ logMass, data = .)),
+    rel_tarsus = resid(lm(log(Tarsus.Length) ~ logMass, data = .)))
+
+```
+
+### Step 2
+```{r}
+library(ggplot2)
+
+# Relative tarsus vs Primary Lifestyle
+AVONET %>%
+  filter(!is.na(Primary.Lifestyle)) %>%
+  ggplot(aes(x = Primary.Lifestyle, y = rel_tarsus)) +
+  geom_violin() +
+  geom_boxplot(width = 0.1) +
+  theme_minimal()
+
+```
+
+```{r}
+# Relative beak vs Trophic Niche
+AVONET %>%
+  filter(!is.na(Trophic.Niche)) %>%
+  ggplot(aes(x = Trophic.Niche, y = rel_beak)) +
+  geom_violin() +
+  geom_boxplot(width = 0.1) +
+  theme_minimal()
+```
+
+### Step 3
+Run anova for range size explained by migration type
+```{r}
+
+# drop na's and calculate logarithm 10 for range.size
+df_mig <- AVONET %>%
+  filter(!is.na(Migration), !is.na(Range.Size)) %>%
+  mutate( Migration = factor(Migration),
+    logRange = log(Range.Size))
+
+# run anova
+mod_mig <- lm(logRange ~ Migration, data = df_mig)
+summary(mod_mig)
+```
+```{r}
+# Tukey test
+TukeyHSD(aov(mod_mig))
+```
+### Step 4
+
+Subet the passeriformes group
+```{r}
+# Subset to Passeriformes
+passer <- AVONET %>%
+  filter(Order1 == "Passeriformes")
+
+# Boxplots
+p1 <- ggplot(passer, aes(Primary.Lifestyle, rel_beak)) +
+  geom_boxplot() +
+  theme_minimal()
+
+p2 <- ggplot(passer, aes(Trophic.Level, rel_beak)) +
+  geom_boxplot() +
+  theme_minimal()
+
+p3 <- ggplot(passer, aes(interaction(Primary.Lifestyle, Trophic.Level), rel_beak)) +
+  geom_boxplot() +
+  theme_minimal()
+
+library(patchwork)
+(p1 + p2) / p3
+```
+
+```{r}
+# Model ONEWAY anovas
+mod_life <- lm(rel_beak ~ Primary.Lifestyle, data = passer)
+mod_troph <- lm(rel_beak ~ Trophic.Level, data = passer)
+
+summary(mod_life)
+
+```
+
+```{r}
+anova(mod_life)
+```
+The one-factor ANOVA indicates that relative beak length (rel_beak) differs strongly among primary life style categories (F3,6610 = 130.23, p < 2.2 × 10⁻¹⁶). The very large F-statistic and effectively zero p-value provide  evidence against the null hypothesis of equal means across lifestyles, indicating that lifestyle is a major predictor of variation in relative beak morphology. 
+```{r}
+
+summary(mod_troph)
+
+```
+
+```{r}
+anova(mod_troph)
+```
+Interpretation:  The one-factor ANOVA resulted in that relative beak length (rel_beak) differs strongly among trophic levels categories (F2,6611 = 130.23, p < 2.2 × 10⁻¹⁶). The very large F-statistic and effectively zero p-value provide  evidence against the null hypothesis of equal means across trophic levels.
+
+
+### Step 5
+```{r}
+mod_add <- lm(rel_beak ~ Primary.Lifestyle + Trophic.Level, data = passer)
+
+summary(mod_add)
+anova(mod_add)
+```
+
+based on the model output, what would you conclude about how relative beak length is related to these two variables?
+
+Relative beak length can be predicted by both explanatory factors. however, r squared remaines relatively low: r^2 = 0.11, suggesting that factors other than primary life style and trophic level greatly influence the relative beak length.
+
+```{r}
+mod_int <- lm(rel_beak ~ Primary.Lifestyle + Trophic.Level +
+                Primary.Lifestyle:Trophic.Level,
+              data = passer)
+
+summary(mod_int)
+anova(mod_int)
+```
+Adding the interaction term did not significatly increased the the r^2 value. Therefore, It wouls be be preferrable to use the first model without the interaction given the fact that the simpler the model the better it is, in the sense that it avoids the use of interactions that do not provide informative results.
+
+### Step 7
+
+```{r}
+interaction.plot(
+  passer$Trophic.Level,
+  passer$Primary.Lifestyle,
+  passer$rel_beak)
+
+# Using emmeans
+library(emmeans)
+
+emmip(mod_int, Primary.Lifestyle ~ Trophic.Level)
+```
+### Step 8 
+Check assumption
+
+```{r}
+# Variance check (rule of thumb)
+passer %>%
+  group_by(Trophic.Level) %>%
+  summarise(sd_rel_beak = sd(rel_beak, na.rm = TRUE)) %>%
+  summarise(max(sd_rel_beak) / min(sd_rel_beak))
+
+# Visual normality checks
+boxplot(rel_beak ~ Trophic.Level, data = passer)
+
+mod_check <- lm(rel_beak ~ Trophic.Level, data = passer)
+
+par(mfrow = c(1, 2))
+hist(residuals(mod_check), main = "Residuals")
+qqnorm(residuals(mod_check)); qqline(residuals(mod_check))
+```
+
+residuals follow a normal distribution. Therefore, the use of an anova is appropiate.
